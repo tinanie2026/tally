@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob: mediastream:; connect-src https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
+<title>扫码理货</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#1f2a27;background:#f4f6f5}
+main{max-width:560px;margin:0 auto;padding:14px 14px 40px}h1{font-size:21px;margin:4px 0 12px}h2{font-size:16px;margin:20px 0 8px}
+.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0}.s{color:#6b7672;font-size:14px}.r{color:#b00020}
+label{display:block;font-size:14px;color:#6b7672;margin:10px 0 3px}input,select{width:100%;font:inherit;padding:11px;border:1px solid #cfd6d3;border-radius:9px;background:#fff;color:inherit}
+button{font:inherit;border:0;border-radius:10px;padding:13px 14px;background:#e6ebe9;color:#1f2a27;width:100%;margin:6px 0}button.p{background:#2f5d50;color:#fff;font-weight:600}button.w{color:#b00020}
+.two{display:flex;gap:8px}.two>*{flex:1}.row{display:flex;align-items:center;gap:8px;border-bottom:1px solid #edf0ef;padding:9px 0}.row>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.row button{width:auto;margin:0;padding:8px 13px}.n{font-size:20px;font-weight:700;min-width:34px;text-align:center}
+.box{display:flex;justify-content:space-between;width:100%;text-align:left}.done{background:#dcebe4}.half{background:#fff0cf}
+#v{position:relative;background:#111;border-radius:12px;overflow:hidden;height:210px}#v video{width:100%;height:100%;object-fit:cover;display:block}
+#v i{position:absolute;left:6%;right:6%;top:28%;bottom:28%;border:2px solid #fff;border-radius:8px}#v.ok i{border-color:#35d07f;border-width:5px}
+#last{font-size:20px;font-weight:700;text-align:center;min-height:32px;margin:8px 0}
+#t{position:fixed;left:14px;right:14px;bottom:18px;background:#1f2a27;color:#fff;padding:12px;border-radius:10px;text-align:center;display:none;z-index:9}
+.dg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:70px 14px;z-index:8}.dg .c{width:100%;max-width:480px;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}.chips button{width:auto;margin:0;padding:8px 12px;font-size:15px}.ck{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #edf0ef;margin:0;color:inherit;font-size:16px}.ck input{width:22px;height:22px;flex:none}
+#nm{text-align:center;margin:0 0 6px;min-height:24px}.dg .c{max-height:80vh;overflow:auto}.pick{text-align:left}.q3{display:flex;align-items:center;gap:6px}.q3 span{white-space:nowrap}.q3 input{min-width:0;text-align:center;padding:11px 4px}
+.wait{background:#ffe1c2}#last.re{color:#b00020}
+.demo{background:#fff0cf;padding:8px 14px;font-size:14px;text-align:center}
+</style></head><body><div id="demo"></div><main id="a"></main><div id="t" role="status"></div>
+<script id="core">
+// 只认商品条码：EAN-13 / UPC-A / EAN-8。每条横线都要过校验位，再要几条线读到同一个码才算。
+var SC=(function(){
+  var L=['3211','2221','2122','1411','1132','1231','1114','1312','1213','3112'].map(function(s){return s.split('').map(Number)});
+  var G=L.map(function(p){return p.slice().reverse()});
+  var FIRST=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
+  function sum(c){var s=0,n=c.length;for(var i=0;i<n;i++)s+=(+c[n-1-i])*(i%2?3:1);return s%10===0}
+  function digit(r,i,both){
+    var t=r[i]+r[i+1]+r[i+2]+r[i+3],best=9,sec=9,d=-1,g=0;
+    for(var s=0;s<(both?2:1);s++)for(var k=0;k<10;k++){var p=(s?G:L)[k],e=0;for(var j=0;j<4;j++)e+=Math.abs(r[i+j]*7/t-p[j]);if(e<best){sec=best;best=e;d=k;g=s}else if(e<sec)sec=e}
+    return best<1.5&&sec-best>.25?{d:d,g:g,t:t}:null}
+  function guard(r,i,n,m){for(var j=0;j<n;j++)if(Math.abs(r[i+j]/m-1)>.75)return false;return true}
+  function runs(a){
+    var n=a.length,w=Math.max(8,Math.round(n/22)),e=[],pol=[],prev=null,i,j;
+    var lo=[],hi=[],B=8;for(i=0;i<n;i+=B){var mn=255,mx=0;for(j=i;j<Math.min(n,i+B);j++){if(a[j]<mn)mn=a[j];if(a[j]>mx)mx=a[j]}lo.push(mn);hi.push(mx)}
+    var R=Math.ceil(w/B),T=[];for(i=0;i<lo.length;i++){var m=255,x=0;for(j=Math.max(0,i-R);j<=Math.min(lo.length-1,i+R);j++){if(lo[j]<m)m=lo[j];if(hi[j]>x)x=hi[j]}T.push(x-m<28?-1:(x+m)/2)}
+    for(i=0;i<n;i++){var th=T[(i/B)|0],v=th<0?1:a[i]-th;if(prev!==null&&(v<0)!==(prev<0)){var f=Math.abs(prev)/(Math.abs(prev)+Math.abs(v)||1);e.push(i-1+f);pol.push(v<0)}prev=v}
+    return{e:e,p:pol}}
+  function line(a){
+    var q=runs(a),e=q.e,out=null,r=[],i;for(i=0;i+1<e.length;i++)r.push(e[i+1]-e[i]);
+    for(i=0;i<r.length&&!out;i++){if(!q.p[i])continue;out=one(r,i,59,95,6,i?r[i-1]:99999)||one(r,i,43,67,4,i?r[i-1]:99999)}
+    return out}
+  function one(r,s,N,M,D,quiet){
+    if(s+N>r.length)return null;var t=0,i;for(i=0;i<N;i++)t+=r[s+i];var m=t/M;
+    if(m<.9||quiet<m*3.5||(s+N<r.length&&r[s+N]<m*3.5)||!guard(r,s,3,m)||!guard(r,s+3+D*4,5,m)||!guard(r,s+N-3,3,m))return null;
+    var c='',par='',x;for(i=0;i<D;i++){x=digit(r,s+3+i*4,D===6);if(!x||Math.abs(x.t/m-7)>1.3)return null;c+=x.d;par+=x.g?'G':'L'}
+    for(i=0;i<D;i++){x=digit(r,s+8+D*4+i*4,false);if(!x||Math.abs(x.t/m-7)>1.3)return null;c+=x.d}
+    if(D===6){var f=FIRST.indexOf(par);if(f<0)return null;c=f+c}
+    if(!sum(c)||/^(\d)\1+$/.test(c))return null;
+    return c.length===13&&c[0]==='0'?c.slice(1):c}      // 美国 12 位条码：系统里不带前面的 0
+  function image(d,w,h){                                // d = RGBA
+    var g=new Uint8Array(w*h),i,k;for(i=0,k=0;i<g.length;i++,k+=4)g[i]=(d[k]*77+d[k+1]*150+d[k+2]*29)>>8;
+    var votes={},ang=[0,.07,-.07,.16,-.16,.28,-.28];
+    for(var z=0;z<ang.length;z++){var tn=Math.tan(ang[z]);
+      for(var y=1;y<12;y++){var y0=h*y/12,a=new Float32Array(w),ok=0;
+        for(var x=0;x<w;x++){var yy=y0+(x-w/2)*tn;if(yy<1||yy>=h-2){a[x]=255;continue}ok++;var Y=yy|0,f=yy-Y,o=Y*w+x;a[x]=(g[o]*(1-f)+g[o+w]*f)*.6+(g[o-w]+g[o+w])*.2}
+        if(ok<w*.5)continue;var c=line(a)||line(a.slice().reverse());if(c)votes[c]=(votes[c]||0)+1}
+      var b=top(votes);if(b&&b.n>=4)break}
+    return top(votes)}
+  function top(v){var b=null,s=0;for(var c in v){if(!b||v[c]>b.n){s=b?b.n:0;b={c:c,n:v[c]}}else if(v[c]>s)s=v[c]}return b&&b.n>s*2?b:null}
+  // 换了一款才自动加 1。同一款再扫到不自动加（分不清是下一件，还是同一件糊了一下），只记在 re 里，让店员按「＋1」
+  function Gate(){this.cur='';this.re='';this.seen=0;this.pend='';this.pt=0;this.pn=0}
+  Gate.prototype.feed=function(b,now){
+    if(!b)return null;
+    if(b.c===this.cur&&now-this.seen<1000){this.seen=now;return null}
+    if(this.pend!==b.c||now-this.pt>600){this.pend=b.c;this.pn=0}
+    this.pn+=b.n;this.pt=now;
+    if(this.pn<(b.c.length===8?6:3))return null;
+    var same=b.c===this.cur;this.cur=b.c;this.seen=now;this.pend='';this.pn=0;this.re=same?b.c:'';return same?null:b.c};
+  return{image:image,line:line,sum:sum,Gate:Gate}})();
+</script>
+<script>
+var STORES={BW:'Burwood',CW:'Chatswood',SL:'St Leonards',SB:'Sunnybank',PZ:'Pop Zone',SM:'布里斯班超市店',MEL:'墨尔本',ADL:'阿德莱德'},SYS={BW:1,CW:1,SL:1,SB:2,PZ:2,MEL:2,ADL:2};
+var FROM=[],API_URL="https://script.google.com/macros/s/AKfycbwWpqd8rp3vG2aV7WeTlfJnIVVC28qfXnJ6ZjQRVzziR1SUd97Qgqh3jifYzW6xgL8tag/exec";      // 后台网址由 测试/出网页.js 填；供货商名字输过口令才从后台拿
+var $=function(i){return document.getElementById(i)},A=$('a'),live=!!API_URL;
+var mem={};function get(k,d){if(k in mem)return mem[k];try{var x=localStorage.getItem('lh_'+k);return x?JSON.parse(x):d}catch(e){return d}}
+function set(k,v){mem[k]=v;try{v===null?localStorage.removeItem('lh_'+k):localStorage.setItem('lh_'+k,JSON.stringify(v))}catch(e){}}
+function rnd(){return Math.random().toString(36).slice(2,10)}
+var DEV=get('dev','');if(!DEV){DEV=rnd();set('dev',DEV)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
+function toast(s){$('t').textContent=s;$('t').style.display='block';clearTimeout(toast.h);toast.h=setTimeout(function(){$('t').style.display='none'},3200)}
+function tot(b){return b.items.reduce(function(s,i){return s+i.q},0)}
+function on(sel,f){A.querySelectorAll(sel).forEach(function(e){e.onclick=function(){f(e)}})}
+if(!live)$('demo').innerHTML='<div class="demo">'+(window.FAKE?'试用版：只存在这台设备，不会进网盘':'还没连上后台；试用请开「试用页.html」')+'</div>';
+var NET='网络不通，手机里已留着，稍后再试';
+function api(op,q,cb){q.op=op;q.pin=get('pin','');q.dev=DEV;q=JSON.parse(JSON.stringify(q));
+  var over=0,ok=function(r){if(over)return;over=1;clearTimeout(h);if(r&&r.badpin){set('pin','');return login('口令不对')}cb(r||{ok:0,err:'没有回应'})},no=function(){ok({ok:0,err:NET,net:1})};
+  var h=setTimeout(no,/^(box|open|close|init)$/.test(op)?25000:120000);      // 信号差时不会一直转
+  // 不写 Content-Type：写成 json 的话浏览器会先问一次，谷歌不答
+  if(live)fetch(API_URL,{method:'POST',body:JSON.stringify(q),credentials:'omit'}).then(function(r){return r.json()}).then(ok,no);
+  else setTimeout(function(){ok(window.FAKE?window.FAKE(q):{ok:0,err:'没有连上后台'})},0)}
+
+/* ---- 商品表：认条码、找商品、提醒很像的 ---- */
+var CAT={},CK=[];
+function parse(t){CAT={};t.split('\n').slice(1).forEach(function(l){var a=l.split('|');if(a.length===4)CAT[a[0]]={c:a[0],f:+a[1],m:a[2],n:a[3]}});CK=Object.keys(CAT)}
+function look(c){return CAT[c]||CAT[c.replace(/^0+/,'')]||CAT['0'+c]||null}
+function same(c){var x=look(c);return x?x.m||x.c:c}
+function catalog(ver){var have='';try{have=localStorage.getItem('lh_cat')||''}catch(e){}
+  if(have&&!CK.length)parse(have);if(!ver||(CK.length&&(have||catalog.t||'').split('|')[0]===ver))return;
+  var buf=[],go=function(i){api('cat',{part:i},function(r){if(!r.ok)return;buf.push(r.text);if(i+1<r.parts)return go(i+1);var t=buf.join('');if(+t.slice(0,t.indexOf('\n')).split('|')[1]!==t.split('\n').length-1)return;catalog.t=t;parse(t);try{localStorage.setItem('lh_cat',t)}catch(e){}if($('it'))draw()})};go(0)}
+function find(s){s=s.trim().toLowerCase();if(s.length<2)return[];var out=[],w=s.split(/\s+/),num=/^\d{4,}$/.test(s);
+  for(var i=0;i<CK.length&&out.length<30;i++){var x=CAT[CK[i]],n=x.n.toLowerCase();if(num?x.c.slice(-s.length)===s:(x.c.toLowerCase()===s||w.every(function(k){return n.indexOf(k)>=0})))out.push(x)}
+  var me=SYS[S];return out.sort(function(a,b){return(b.f&me?1:0)-(a.f&me?1:0)}).slice(0,8)}
+function bi(s){s=s.toLowerCase().replace(/\s/g,'');var o={};for(var i=0;i+1<s.length;i++)o[s.substr(i,2)]=1;return o}
+function alike(c){var x=look(c);if(!x||!/^\d{12,13}$/.test(x.c))return[];var B=bi(x.n),nb=Object.keys(B).length,p=x.c.slice(0,9),out=[];
+  CK.forEach(function(k){if(k.slice(0,9)!==p||same(k)===same(c))return;var y=bi(CAT[k].n),n=Object.keys(y).length,h=0;for(var g in y)if(B[g])h++;var r=2*h/(n+nb||1);if(r>.7)out.push([r,CAT[k].n])});
+  return out.sort(function(a,b){return b[0]-a[0]}).slice(0,3).map(function(o){return o[1]})}
+
+/* ---- 弹窗 ---- */
+function dlg(html,ok,okText){var e=document.createElement('div');e.className='dg';e.innerHTML='<div class="c">'+html+'<div class="two"><button id="dn">取消</button>'+(ok?'<button class="p" id="dy">'+(okText||'确定')+'</button>':'')+'</div></div>';document.body.appendChild(e);
+  e.close=function(){e.remove()};$('dn').onclick=e.close;if(ok)$('dy').onclick=function(){if(ok()!==false)e.close()};var i=e.querySelector('input');if(i){i.focus();if(i.select)i.select();e.onkeydown=function(k){if(k.key==='Enter'&&ok)$('dy').click()}}return e}
+function ask(html,L){var e=document.createElement('div');e.className='dg';e.innerHTML='<div class="c">'+html+L.map(function(x,i){return'<button data-i="'+i+'"'+(i?'':' class="p"')+'>'+x[0]+'</button>'}).join('')+'</div>';document.body.appendChild(e);
+  e.querySelectorAll('[data-i]').forEach(function(b){b.onclick=function(){e.remove();var f=L[+b.dataset.i][1];if(f)f()}});return e}
+function shut(){document.querySelectorAll('.dg').forEach(function(e){e.remove()})}
+function qtyDlg(i,cb){var a=i.c?alike(i.c):[],d=dlg('<b>'+esc(nameOf(i))+'</b>'+(a.length?'<p class="r">很像的还有：'+a.map(esc).join('；')+'。混在一起的要分开数</p>':'')+'<label>整盒的（没有就空着）</label><div class="q3"><input id="qa" inputmode="numeric" aria-label="几盒"><span>盒 ×</span><input id="qb" inputmode="numeric" aria-label="每盒几个"><span>个</span></div><label for="qc">散的几个</label><input id="qc" inputmode="numeric" value="'+(i.q||'')+'"><p>一共 <b id="qt"></b> 个（按最小那一个算，写 0 就删掉）</p>',function(){var v=sum();if(v===null){toast('只写数字，盒数和每盒几个要一起写');return false}var x=+$('qa').value,y=+$('qb').value,z=+$('qc').value;cb(v,x?x+'盒×'+y+(z?'+'+z:''):'')});
+  function sum(){var f=['qa','qb','qc'].map(function(k){return $(k).value.trim()});if(f.some(function(s){return s&&!/^\d{1,4}$/.test(s)})||!f[0]!==!f[1]||(!f[0]&&!f[2]))return null;var v=f[0]*f[1]+ +f[2];return v>9999?null:v}
+  var sh=function(){var v=sum();$('qt').textContent=v===null?'？':v};d.oninput=sh;sh();var c=$('qc');c.focus();c.select();
+  $('qa').onfocus=function(){if(!$('qa').value&&$('qc').value===String(i.q))$('qc').value='';sh()}}
+function noteDlg(i,cb){var d=dlg('<b>'+esc(nameOf(i))+'</b><div class="chips">'+['坏了','型号不对','客人预定','转给别店','系统名字不对'].map(function(x){return'<button data-w="'+x+'">'+x+'</button>'}).join('')+'</div><label for="nx">有效期（最早的）</label><input id="nx" type="month"><label for="nt">备注</label><input id="nt" maxlength="80">',function(){var e=$('nx').value,t=$('nt').value.replace(/；?EXP \d{4}-\d\d/,'').trim();cb([t,e?'EXP '+e:''].filter(String).join('；').slice(0,80))});
+  var v=i.note||'',m=v.match(/EXP (\d{4}-\d\d)/);$('nt').value=v.replace(/；?EXP \d{4}-\d\d/,'');if(m)$('nx').value=m[1];$('nt').blur();
+  d.querySelectorAll('[data-w]').forEach(function(b){b.onclick=function(){var t=$('nt');if(t.value.indexOf(b.dataset.w)<0)t.value=(t.value?t.value+'；':'')+b.dataset.w}})}
+function findDlg(){var d=dlg('<label for="ff">条码后 5 位，或商品名字</label><input id="ff" autocomplete="off"><div id="fr"></div>',null);
+  $('ff').oninput=function(){var s=$('ff').value.trim(),L=find(s),full=/^\d{8,14}$/.test(s)&&(look(s)||SC.sum(s));
+    $('fr').innerHTML=(full?'<button class="pick" data-f="1">'+esc(s)+(look(s)?' '+esc(look(s).n):'（系统没有）')+'</button>':'')+L.filter(function(x){return x.c!==s}).map(function(x){return'<button class="pick" data-c="'+x.c+'">'+esc(x.n)+'<br><span class="s">'+x.c+'</span></button>'}).join('')+(s.length>1&&!/^\d+$/.test(s)?'<button class="pick" data-n="1">都不是，没有条码，就写「'+esc(s)+'」</button>':'')+(/^\d{8,}$/.test(s)&&!full?'<p class="r">这个条码不对，再看一遍</p>':'');
+    $('fr').querySelectorAll('button').forEach(function(b){b.onclick=function(){d.close();if(b.dataset.n){var i={c:'',nm:s.slice(0,60),q:0,s:0};qtyDlg(i,function(q,p){if(!q)return;i.q=q;i.p=p;hist();X.items.unshift(i);keep();draw()})}else add(b.dataset.f?s:b.dataset.c,true)}})}}
+
+/* ---- 页面 ---- */
+var S=get('store',''),B=null,N=0,X=null,busy=false,WAY=[],BASE=null,PAGE='',RE='';
+function login(m){stop();PAGE='';busy=false;A.innerHTML='<h1>扫码理货</h1><div class="c"><label for="st">你在哪家店</label><select id="st"><option value="">请选</option>'+Object.keys(STORES).map(function(k){return'<option value="'+k+'"'+(k===S?' selected':'')+'>'+k+' '+STORES[k]+'</option>'}).join('')+'</select><label for="wh">你的名字</label><input id="wh" value="'+esc(get('who',''))+'">'+(live?'<label for="pi">店里口令</label><input id="pi" type="password" autocapitalize="off" autocomplete="current-password">':'')+'<p class="r">'+esc(m||'')+'</p><button class="p" id="go">进入</button></div>';
+  $('go').onclick=function(){S=$('st').value;var w=$('wh').value.trim();if(!S||!w)return toast('店和名字都要填');set('store',S);set('who',w);if(live)set('pin',$('pi').value.trim());home()}}
+function title(b){return(b.root?'补箱　':'')+b.from+' 来'+(b.no?'　'+b.no:b.day?'　'+b.day.slice(5):'')}
+function home(){stop();PAGE='home';B=X=null;A.innerHTML='<h1>'+esc(STORES[S])+'　<span class="s">'+esc(get('who',''))+'</span></h1><button class="p" id="nt">＋ 别的店调来的货</button><button class="p" id="ns">＋ 厂家、代购来的货</button><h2>还没点完的</h2><div id="ls" class="s">读取中…</div><div id="ps"></div><h2>其他</h2><button id="mr">又到了一箱（以前交过单的）</button><button id="lo">换店 / 换人</button>';
+  $('nt').onclick=function(){fresh('t')};$('ns').onclick=function(){fresh('s')};$('lo').onclick=function(){login()};$('mr').onclick=function(){toast('等一下，还在读取')};pends();
+  api('init',{store:S},function(r){if(r.ok){WAY=r.way;FROM=r.from||[];catalog(r.ver);flush()}var l=$('ls');if(!l||PAGE!=='home')return;if(r.ok)late(r.late||[]);if(!r.ok){l.textContent=r.err;return}if(!r.batches.length){l.textContent='没有';return}l.innerHTML='';
+    r.batches.forEach(function(b){var e=document.createElement('button'),k=Object.keys(b.boxes).filter(function(n){return b.boxes[n].st!=='half'}).length;e.className='box';e.innerHTML='<span>'+esc(title(b))+'</span><span>'+(b.ph==='again'?'要重点':b.ph==='recount'?'要复点':k+' / '+b.n+' 箱')+'</span>';e.onclick=function(){B=b;b.ph==='again'||b.ph==='recount'?submit():batch()};l.appendChild(e)})})}
+// 交单时写「没收到」的箱子后来到了，或者又多到一箱
+function late(L){var h=L.filter(function(b){return b.miss.length});
+  if(h.length){var d=document.createElement('div');d.innerHTML='<h2>还差箱子的</h2>'+h.map(function(b,i){return'<button class="box half" data-m="'+i+'"><span>'+esc(title(b))+'</span><span>差 '+b.miss.length+' 箱 · 到了按这里</span></button>'}).join('');$('ps').parentNode.insertBefore(d,$('ps'));d.querySelectorAll('[data-m]').forEach(function(e){e.onclick=function(){more(h[+e.dataset.m])}})}
+  $('mr').onclick=function(){if(!L.length)return toast('最近没有交过单的批次');var e=ask('<b>是哪一批的</b>',[['取消']].concat(L.slice(0,30).map(function(b){return[esc(title(b)),function(){more(b)}]})));e.querySelector('.p').className=''}}
+function more(b){dlg('<b>'+esc(title(b))+'</b><label for="mb">这次又到了几箱</label><input id="mb" inputmode="numeric" value="'+(b.miss.length||1)+'"><p class="s">只点新到的箱子，以前点过的不用再点。</p>',function(){var n=+$('mb').value;if(!okn(n)){toast('箱数填 1 到 60');return false}if(busy)return false;busy=true;api('more',{id:b.id,n:n,by:get('who','')},function(r){busy=false;if(!r.ok)return toast(r.err);B=r.batch;batch()})},'开始点')}
+function okn(n){return n>=1&&n<=60&&n%1===0}
+
+/* ---- 没传上去的箱子：先留在手机里，有网自动再传 ---- */
+function wk(id,n){return'w_'+id+'_'+n}
+function local(n){return get(wk(B.id,n),null)}
+function pend(id,n,t){var L=get('pend',[]).filter(function(p){return p.id!==id||p.n!==n});if(t)L.push({id:id,n:n,t:t});set('pend',L)}
+function lost(id,n){set(wk(id,n),null);pend(id,n)}
+var fl=false;
+function flush(cb){if(fl)return cb&&cb();fl=true;var L=get('pend',[]),got=0,i=0;(function go(){
+  var p=L[i++],x=p&&get(wk(p.id,p.n),null);
+  if(!p){fl=false;if(got&&!document.querySelector('.dg')){if(PAGE==='batch')batch();else if(PAGE==='home')home()}return cb&&cb()}
+  if(!x){pend(p.id,p.n);return go()}
+  if(!x.wait||PAGE==='scan'&&B&&B.id===p.id&&N===p.n)return go();
+  var sid=x.sid;api('box',{id:p.id,n:p.n,box:x},function(r){var y=get(wk(p.id,p.n),null);
+    if(r.net||r.wait){i=L.length;return go()}
+    if(B&&r.batch&&B.id===p.id)B=r.batch;
+    if(!y||y.sid!==sid||PAGE==='scan'&&B&&B.id===p.id&&N===p.n)return go();                 // 传的时候又改过，留给下一次
+    got++;if(r.ok)lost(p.id,p.n);else if(r.conflict&&!r.cur){y.rev=0;set(wk(p.id,p.n),y)}else{y.wait=0;y.err=r.conflict?'别人也点过，点开选用哪份':r.err;set(wk(p.id,p.n),y)}go()})})()}
+setInterval(function(){if(get('pend',[]).some(function(p){return(get(wk(p.id,p.n),null)||{}).wait}))flush()},20000);
+window.addEventListener('online',function(){flush()});
+function pends(){var e=$('ps');if(!e)return;var L=get('pend',[]).map(function(p){return{p:p,x:get(wk(p.id,p.n),null)}}).filter(function(o){return o.x});
+  e.innerHTML=L.length?'<h2>还没传上去的箱子</h2>'+L.map(function(o,i){return'<div class="c"><b>'+esc(o.p.t)+'</b><br>'+o.x.items.length+' 款 '+tot(o.x)+' 件<br><span class="r s">'+esc(o.x.err||'等网络，会自动传')+'</span>'+(o.x.err?'<button class="w" data-x="'+i+'">不要这份了</button>':'')+'</div>'}).join(''):'';
+  e.querySelectorAll('[data-x]').forEach(function(b){b.onclick=function(){var o=L[+b.dataset.x];ask('<p>'+esc(o.p.t)+'，'+o.x.items.length+' 款 '+tot(o.x)+' 件。只在这台手机里，删了找不回来。</p>',[['先留着'],['删掉',function(){lost(o.p.id,o.p.n);pends()}]])}})}
+
+function fresh(k,rel){PAGE='fresh';stop();var W=WAY.filter(function(x){return x.k===k}),man=!W.length;
+  function show(){A.innerHTML='<h1>'+(rel?'换成哪一批':k==='t'?'别的店调来的货':'厂家、代购来的货')+'</h1>'+(man?'<div class="c">'+(k==='t'?'<label for="fr">从哪家店来</label><select id="fr"><option value="">请选</option>'+Object.keys(STORES).filter(function(x){return x!==S}).map(function(x){return'<option value="'+x+'">'+x+' '+STORES[x]+'</option>'}).join('')+'</select><label for="no">单号（看箱子外面，几张就用空格隔开）</label><input id="no" autocapitalize="characters">':'<label for="fr">谁发来的</label><input id="fr" list="fl"><datalist id="fl">'+FROM.map(function(x){return'<option value="'+x+'">'}).join('')+'</datalist><label for="no">单号（没有就空着）</label><input id="no">')+'</div>'+(W.length?'<button id="sw">回到在路上的货</button>':''):
+      '<p class="s">'+(k==='t'?'看箱子外面的单号，都勾上（新的在前面）':'看箱子外面的单号或日期，一起到的都勾上')+'</p><div class="c">'+W.map(function(x,i){return'<label class="ck"'+(i>11?' style="display:none"':'')+'><input type="checkbox" data-i="'+i+'"><span>'+esc(x.src)+'　<b>'+esc(k==='t'?x.no:x.no?'尾号 '+x.no.slice(-4):x.day.slice(5))+'</b> <span class="s">'+esc([x.no?x.day.slice(5):'',x.box?x.box+' 箱':''].filter(Boolean).join(' · '))+'</span></span></label>'}).join('')+(W.length>12?'<button id="mo">看更早的 '+(W.length-12)+' 批</button>':'')+'</div><button id="sw">上面没有，我自己写</button>')+
+      (rel?'<p class="s">点过的箱子都会留着。</p>':'<div class="c"><label for="bx">这次到了几箱（袋）</label><input id="bx" inputmode="numeric"></div>')+'<button class="p" id="ok">'+(rel?'换成这批':'开始点')+'</button><button id="bk">返回</button>';
+    if($('sw'))$('sw').onclick=function(){man=!man;show()};$('bk').onclick=rel?batch:home;if($('mo'))$('mo').onclick=function(){A.querySelectorAll('.ck').forEach(function(e){e.style.display=''});$('mo').remove()};
+    A.querySelectorAll('[data-i]').forEach(function(e){e.onchange=function(){if(rel)return;var s=pick();$('bx').value=s.reduce(function(a,x){return a+(x.box||0)},0)||''}});
+    $('ok').onclick=function(){var n=rel?1:+$('bx').value,s=man?[]:pick(),b={k:k,store:S,n:n,by:get('who',''),ref:s.map(function(x){return x.id})};
+      if(man){b.from=$('fr').value.trim();b.no=$('no').value.trim().toUpperCase().split(/[\s,，、&]+/).filter(Boolean).join('&');if(!b.from)return toast('从哪里来要填');if(k==='t'&&!b.no)return toast('单号要填')}else if(!s.length)return toast('先勾一批');
+      if(!okn(n))return toast('箱数填 1 到 60');if(busy)return;busy=true;api(rel?'relink':'create',{id:rel,batch:b},function(r){busy=false;if(!r.ok)return toast(r.err);B=r.batch;batch();if(rel)toast('换好了')})}}
+  function pick(){return[].filter.call(A.querySelectorAll('[data-i]'),function(e){return e.checked}).map(function(e){return W[+e.dataset.i]})}
+  show()}
+function batch(){stop();PAGE='batch';X=null;var h='<h1>'+esc(title(B))+'</h1><p class="s">'+(B.root?'只点新到的箱子。':'点一箱，写一箱。')+'</p>',left=[],up=[];
+  for(var n=1;n<=B.n;n++){var l=local(n),b=B.boxes[n],o=B.open&&B.open[n];if(l&&!l.wait&&!l.err)l.err='有没存的，点开看';if(l)b=l;var st=b?b.st:'';if(!b||st==='half')left.push(n);else if(l)up.push(n);
+    h+='<button class="box '+(l?'wait':st==='done'||st==='none'?'done':st==='half'?'half':'')+'" data-n="'+n+'"><span>第 '+n+' 箱</span><span>'+(l?(l.err?esc(l.err):(st==='half'?'点到一半':b.items.length+' 款 '+tot(b)+' 件')+' · 等网络'):(!b?'没点':st==='half'?'点到一半 · '+esc(b.by):st==='none'?'没收到':b.items.length+' 款 '+tot(b)+' 件 · '+esc(b.by))+(o&&o.dev!==DEV?'　'+esc(o.by)+' 正在点':''))+'</span></button>'}
+  A.innerHTML=h+'<button class="p" id="sb">全部点完，交单</button>'+(B.ph?'':'<button id="fx">箱数不对、选错批次</button>')+'<button id="bk">返回</button>';
+  on('[data-n]',function(e){B.ph?toast('这批在对单，不能再改箱子'):open_(+e.dataset.n)});$('bk').onclick=home;if($('fx'))$('fx').onclick=fixBatch;
+  $('sb').onclick=function(){if(left.length)return toast('还有第 '+left.join('、')+' 箱没点完');if(!up.length)return submit();toast('正在传…');flush(function(){var x=[];for(var n=1;n<=B.n;n++){var l=local(n);if(l)x.push(n)}if(PAGE!=='batch')return;x.length?toast('第 '+x.join('、')+' 箱还没存好。等有网，或者点开看一下'):submit()})}}
+function fixBatch(){PAGE='fix';var some=Object.keys(B.boxes).filter(function(n){return B.boxes[n].items.length}),q=some.reduce(function(a,n){return a+tot(B.boxes[n])},0);
+  A.innerHTML='<h1>改这一批</h1><p class="s">'+esc(title(B))+'</p><div class="c"><label for="bx">一共几箱（袋）</label><input id="bx" inputmode="numeric" value="'+B.n+'"><button class="p" id="ok">改箱数</button></div>'+(B.root?'':'<button id="rl">选错了，换成别的批次</button>')+'<button id="cx" class="w">开错了，取消这批</button><button id="bk">返回</button>';
+  $('bk').onclick=batch;if($('rl'))$('rl').onclick=function(){fresh(B.k,B.id)};
+  $('ok').onclick=function(){var n=+$('bx').value;if(!okn(n))return toast('箱数填 1 到 60');for(var i=n+1;i<=B.n;i++){var l=local(i);if(l&&l.items.length)return toast('第 '+i+' 箱已经点了货，箱数不能少过 '+i)}go('boxes',{n:n},function(r){B=r.batch;batch();toast('改好了，一共 '+n+' 箱')})};
+  $('cx').onclick=function(){ask('<p>取消「'+esc(title(B))+'」？</p>'+(some.length?'<p class="r">已经点了 '+some.length+' 箱 '+q+' 件，会一起不要。只是选错批次的话，用「换成别的批次」，点过的会留着。</p>':''),[['不取消'],['取消这批',function(){go('cancel',{},function(){for(var n=1;n<=B.n;n++)lost(B.id,n);home();toast('取消了')})}]])};
+  function go(op,o,f){if(busy)return;busy=true;o.id=B.id;api(op,o,function(r){busy=false;r.ok?f(r):toast(r.err)})}}
+function submit(op,q){if(busy)return;busy=true;q=q||{};q.id=B.id;toast('正在对单…');api(op||'submit',q,function(r){busy=false;if(!r.ok)return toast(r.net?'网络不通，等一下再按一次，不会重复':r.err);if(r.batch)B=r.batch;
+    if(r.wrong)return ask('<p>点到的货和选的那张清单差很多。是不是选错了批次？</p>',(B.root?[]:[['选错了，换一批（点过的留着）',function(){fresh(B.k,B.id)}]]).concat([['没选错，继续',function(){submit('submit',{force:1})}],['先不交']]));
+    if(r.again)return again(r.again);if(r.recount)return recount(r.recount);
+    stop();PAGE='done';A.innerHTML='<h1>交好了</h1><div class="c"><b>'+(r.good?(B.k==='t'?'对上了，可以入仓':'和清单对上了'):'先不要入仓，等 Tina')+'</b>'+(r.say?'<br>'+esc(r.say):'')+'</div><div class="c s">'+esc(r.name)+'</div><button class="p" id="hm">回首页</button>';$('hm').onclick=home})}
+function again(L){stop();PAGE='again';A.innerHTML='<h1>这几款再点一次</h1><p class="s">回去重新数，数到几件写几件。不用改之前的。</p>'+L.map(function(a,i){return'<div class="c">'+(a.n?'第 '+a.n+' 箱　':'')+'<b>'+esc(a.nm||'（没名字）')+'</b><br><span class="s">'+esc(a.c)+'</span><br><span class="r">'+esc(a.h)+'</span><input id="g'+i+'" inputmode="numeric" aria-label="'+esc(a.nm||a.c)+' 几件"></div>'}).join('')+'<button class="p" id="ok">重点好了，交单</button><button id="bk">先停一下</button>';
+  $('bk').onclick=home;$('ok').onclick=function(){var v=L.map(function(_,i){return $('g'+i).value.trim()});if(v.some(function(s){return!/^\d{1,4}$/.test(s)}))return toast('每一款都要写数，没有就写 0');submit('again',{ans:v.map(Number)})}}
+function recount(n){stop();PAGE='recount';A.innerHTML='<h1>换一个人，再点第 '+n+' 箱</h1><div class="c"><p>不要看之前的数，把这一箱从头扫一遍。</p><label for="rw">复点的人</label><input id="rw"></div><button class="p" id="ok">开始</button><button id="bk">等一下再点</button>';$('bk').onclick=home;
+  $('ok').onclick=function(){var w=$('rw').value.trim();if(!w)return toast('写名字');if(B.boxes[n].by.split('+').indexOf(w)>=0)return toast('要换一个人，不能是点这箱的人');X={by:w,t0:Date.now(),items:[]};N=0;BASE=null;scan('复点 第 '+n+' 箱',true)}}
+function open_(n){N=n;var sv=local(n),b=B.boxes[n],cp=function(o){return JSON.parse(JSON.stringify(o))},clash=null;
+  if(sv&&b&&JSON.stringify(sv.items)===JSON.stringify(b.items)&&(!sv.wait||sv.st===b.st)){lost(B.id,n);sv=null}
+  if(sv&&b&&sv.rev!==b.rev&&(sv.base||[]).concat(sv.sid||'').indexOf(b.sid||'-')<0)clash=b;
+  X=sv?sv:b?cp(b):{by:get('who',''),t0:Date.now(),items:[],st:'half',rev:0};if(!sv)X.sent=1;
+  BASE={st:sv?(sv.wait?sv.st:b?b.st:''):b?b.st:'',items:JSON.stringify(sv&&!sv.wait?(b?b.items:[]):X.items),up:!sv};
+  X.by=addWho(X.by,get('who',''));scan('第 '+n+' 箱',false);clash?both(clash):claim()}
+function dirty(){return JSON.stringify(X.items)!==BASE.items}
+// 告诉后台我在点这箱；别人正在点就先问
+function claim(take,ping){var me=run0,id=B.id,n=N;api('open',{id:id,n:n,by:get('who',''),take:take?1:0},function(r){if(me!==run0||PAGE!=='scan'||!B||B.id!==id||N!==n||!r.ok)return;
+    B=r.batch;
+    if(r.busy){if(document.querySelector('.dg')){if(!ping)return;shut()}
+      return ask('<p><b>'+esc(r.busy)+'</b> '+(ping?'接着点这一箱了。':(r.mins?r.mins+' 分钟前':'刚刚')+'还在点这一箱。')+'</p><p class="s">两个人点同一箱会重复。</p>',[['我去点别的箱',function(){if(BASE.up&&!dirty())lost(id,n);batch()}],['对方不点了，我接着点',function(){claim(true)}]])}
+    var b=B.boxes[n];if(ping||!b||b.rev===X.rev||(X.base||[]).concat(X.sid||'').indexOf(b.sid||'-')>=0)return;
+    if(dirty()||X.wait)return both(b);lost(id,n);open_(n)})}
+// 两份都有数：不替店员选，也不悄悄丢
+function both(b){shut();var k=N,m=function(){return addWho(b.by,get('who',''))};
+  function use(items){X.items=items;X.rev=b.rev;X.by=m();X.sent=1;X.wait=0;delete X.err;BASE={st:b.st,items:JSON.stringify(b.items),up:true};keep();draw();toast('看一遍对不对，再按「这箱点完了」')}
+  ask('<p><b>这一箱 '+esc(b.by)+' 也点过</b></p><p>'+esc(b.by)+' 点的：'+b.items.length+' 款 '+tot(b)+' 件<br>你点的：'+X.items.length+' 款 '+tot(X)+' 件</p>',[
+    ['一人点了一半，加起来',function(){var o=JSON.parse(JSON.stringify(b.items));X.items.forEach(function(i){var e=o.filter(function(z){return i.c?z.c&&same(z.c)===same(i.c):!z.c&&z.nm===i.nm})[0];if(!e)return o.push(JSON.parse(JSON.stringify(i)));e.q+=i.q;e.s+=i.s;if(i.p||e.p)e.p=[e.p,i.p].filter(Boolean).join('+').slice(0,24);if(i.note&&e.note!==i.note)e.note=[e.note,i.note].filter(Boolean).join('；').slice(0,80)});hist();use(o)}],
+    ['整箱我都点了，用我的',function(){use(X.items)}],['用 '+esc(b.by)+' 的，我的不要',function(){lost(B.id,k);batch()}]])}
+function addWho(a,w){return!a?w:a.split('+').indexOf(w)<0?a+'+'+w:a}
+var run0=0,GT=null,H=[];
+function hist(){H.push(JSON.stringify(X.items));if(H.length>40)H.shift()}
+function undo(){if(!H.length)return toast('没有可以撤销的');X.items=JSON.parse(H.pop());keep();draw();re_('');$('last').textContent='撤销了';$('nm').textContent=''}
+function re_(c){RE=c;$('last').className=c?'re':''}
+function twice(c){re_(c);var x=look(c),i=X.items.filter(function(i){return i.c&&same(i.c)===same(c)})[0];$('last').textContent='又扫到同一款，没有加';$('nm').innerHTML=esc(x?x.n:'尾号 '+c.slice(-4))+'　现在 '+(i?i.q:0)+' 件。是下一件就按「＋1」';beep(1)}
+function plus(){if(RE)return add(RE);if(!X.items.length)return toast('先扫一件');var i=X.items[0];if(i.c)return add(i.c,true);hist();i.q++;keep();draw();$('last').textContent='第 '+i.q+' 件'}
+function scan(tt,re){PAGE='scan';shut();run0++;H=[];RE='';GT=new SC.Gate();A.innerHTML='<h1>'+esc(tt)+'</h1><div id="v"><video playsinline muted></video><i></i></div><div id="last">对准条码，一件扫一下</div><div id="nm" class="s"></div><div class="two"><button id="p1">＋1 同一款</button><button id="ud">撤销上一步</button></div><div class="two"><button id="mq">这款有很多</button><button id="hd">扫不出 / 没条码</button></div><div class="c" id="it"></div><button class="p" id="ok">'+(re?'复点完了':'这箱点完了')+'</button>'+(re?'':'<button id="hf">先停一下（下次接着点）</button><button id="no" class="w">这箱没收到</button>')+'<button id="bk">返回</button>';
+  draw();cam();
+  $('p1').onclick=plus;$('ud').onclick=undo;$('mq').onclick=function(){if(!X.items.length)return toast('先扫一件');edit(0)};$('hd').onclick=findDlg;
+  $('bk').onclick=function(){if(re)return X.items.length?dlg('<p>复点还没交，确定不要了？</p>',home):home();var go=function(){api('close',{id:B.id,n:N},function(){});if(BASE.up)lost(B.id,N);batch()};if(!dirty())return go();
+    if(BASE.st==='done'&&X.items.length)return ask('<p>这箱本来点完了，你改过。现在呢？</p>',[['点完了，存下来',function(){save('done',1)}],['还没点完',function(){save('half',1)}],['刚才改的不要',function(){lost(B.id,N);batch()}]]);
+    X.items.length||B.boxes[N]?save('half',1):(lost(B.id,N),go())};
+  $('ok').onclick=function(){if(!X.items.length)return toast(re?'还没点':'这箱还没点。没收到就按「这箱没收到」');
+    if(re)return submit('recount',{by:X.by,items:X.items});
+    var u=X.items.find(function(i){return i.c&&!look(i.c)&&!i.nm});if(u&&CK.length)return dlg('<label for="un">系统没有 '+esc(u.c)+'，写一下名字</label><input id="un" maxlength="60">',function(){var v=$('un').value.trim();if(!v){toast('要写名字，才能建档');return false}u.nm=v;keep();draw();setTimeout(function(){$('ok').click()},0)});
+    save('done')};
+  if(!re){$('hf').onclick=function(){save('half')};$('no').onclick=function(){if(X.items.length)return toast('这箱已经点了货，不能写没收到');dlg('<p>第 '+N+' 箱没收到？</p><p class="s">以后到了，还可以补点。</p>',function(){save('none')})}}}
+function keep(){if(!(B&&N&&X&&'rev'in X))return;if(X.sent){X.base=(X.base||[]).concat(X.sid||[]).slice(-6);X.sid=rnd();X.sent=0}set(wk(B.id,N),X)}
+function nameOf(i){var x=i.c&&look(i.c);return x?x.n:i.nm||i.c}
+function add(c,typed){hist();re_('');var i=X.items.findIndex(function(x){return x.c&&same(x.c)===same(c)}),o=i<0?{c:c,q:0,s:0}:X.items.splice(i,1)[0],x=look(c);o.q++;o.s+=typed?0:1;X.items.unshift(o);keep();draw();
+  $('last').textContent='第 '+o.q+' 件';$('nm').innerHTML=esc(x?x.n:o.nm||'尾号 '+c.slice(-4))+(x&&x.f&4?' <b class="r">贵货</b>':'')+(!x&&CK.length?' <b class="r">系统没有</b>':'');var v=$('v');v.className='ok';setTimeout(function(){v.className=''},350);beep(!x&&CK.length);if(navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)navigator.vibrate(60)}
+function edit(k){var i=X.items[k];qtyDlg(i,function(q,p){hist();k=X.items.indexOf(i);re_('');if(q){i.q=q;if(p)i.p=p;else delete i.p}else X.items.splice(k,1);keep();draw();if(!k&&q)$('last').textContent='第 '+q+' 件'})}
+function draw(){var e=$('it');e.innerHTML='<b>'+X.items.length+' 款　'+tot(X)+' 件</b>'+X.items.map(function(i,k){return'<div class="row"><div>'+esc(nameOf(i))+'<br><span class="s">'+esc([i.c,i.p,i.note].filter(Boolean).join(' · '))+'</span>'+(i.c&&!look(i.c)&&CK.length?' <span class="r s">系统没有</span>':'')+'</div><button data-r="'+k+'">备注</button><button data-q="'+k+'" class="n" aria-label="改件数">'+i.q+'</button></div>'}).join('');
+  on('[data-q]',function(b){edit(+b.dataset.q)});on('[data-r]',function(b){var i=X.items[+b.dataset.r];noteDlg(i,function(m){hist();if(m)i.note=m;else delete i.note;keep();draw()})})}
+function save(st,leave){if(busy)return;busy=true;var id=B.id,n=N,t=title(B)+' 第 '+n+' 箱';X.sent=1;X.st=st;keep();X.t1=Date.now();X.wait=1;delete X.err;X.sent=1;set(wk(id,n),X);pend(id,n,t);
+  var b=JSON.parse(JSON.stringify(X));toast('正在存…');api('box',{id:id,n:n,box:b},function(r){busy=false;var on=PAGE==='scan'&&B&&B.id===id&&N===n;
+    if(r.ok){lost(id,n);if(!on)return;B=r.batch;batch();return toast(st==='done'?'存好了。箱子上写：'+b.items.length+' 款 '+tot(b)+' 件':'存好了')}
+    if(!on)return;
+    if(r.net||r.wait){batch();return toast('没存上去，先留在手机里。可以接着点下一箱，有网会自动传')}
+    if(r.conflict&&!r.cur){X.rev=0;set(wk(id,n),X);batch();return flush()}
+    X.wait=0;if(r.conflict){set(wk(id,n),X);B=r.batch;return both(r.cur)}
+    X.err=r.err;set(wk(id,n),X);if(leave)batch();toast(r.err)})}
+var ac;function beep(low){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();var o=ac.createOscillator(),g=ac.createGain();o.frequency.value=low?420:1150;g.gain.value=.12;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+(low?.25:.09))}catch(e){}}
+var str=null,tm=0,run=0;function stop(){run++;clearTimeout(tm);if(str){str.getTracks().forEach(function(t){t.stop()});str=null}}
+function cam(){stop();var me=run,vd=A.querySelector('video'),cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true}),gt=GT;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return nocam();
+  navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}}).then(function(s){if(me!==run){s.getTracks().forEach(function(t){t.stop()});return}str=s;vd.srcObject=s;vd.play();
+    (function loop(){if(me!==run)return;var w=vd.videoWidth,h=vd.videoHeight;if(w&&!document.querySelector('.dg')){var bw=vd.clientWidth,bh=vd.clientHeight,k=Math.max(bw/w,bh/h),sw=bw*.94/k,sh=bh*.5/k,W=Math.min(1100,Math.round(sw)),H=Math.max(40,Math.round(sh*W/sw));cv.width=W;cv.height=H;cx.drawImage(vd,(w-sw)/2,(h-sh)/2,sw,sh,0,0,W,H);var c=gt.feed(SC.image(cx.getImageData(0,0,W,H).data,W,H),Date.now());if(c)add(c);else if(gt.re){twice(gt.re);gt.re=''}}tm=setTimeout(loop,60)})()}).catch(nocam)}
+function nocam(){var v=$('v');if(!v)return;v.style.height='auto';v.innerHTML='<div style="background:#fff0cf;padding:14px">相机没打开。请在手机设置里允许相机；也可以拍一张条码：<input type="file" accept="image/*" capture="environment" id="ph"></div>';
+  $('ph').onchange=function(){var f=this.files[0];if(!f)return;var im=new Image(),me=this;im.onload=function(){var c=null;[1100,1600,750].some(function(W){var cv=document.createElement('canvas'),H=Math.round(im.height*W/im.width),x=cv.getContext('2d');cv.width=W;cv.height=H;x.drawImage(im,0,0,W,H);c=SC.image(x.getImageData(0,0,W,H).data,W,H);return c&&c.n>=2});URL.revokeObjectURL(im.src);me.value='';if(c&&c.n>=2)add(c.c);else toast('没读到，拍近一点、横着拍')};im.src=URL.createObjectURL(f)}}
+document.addEventListener('visibilitychange',function(){if(document.hidden)stop();else if($('v')&&X)cam();if(!document.hidden)flush()});
+setInterval(function(){if(PAGE==='scan'&&N&&!document.hidden&&!document.querySelector('.dg'))claim(false,true)},180000);
+catalog('');S&&get('who','')&&(!live||get('pin',''))?home():login();
+</script></body></html>
