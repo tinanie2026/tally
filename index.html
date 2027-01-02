@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: mediastream:; connect-src https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: mediastream:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
 <title>扫码理货</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:16px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#1f2a27;background:#f4f6f5}
@@ -76,7 +76,7 @@ var SC=(function(){
 </script>
 <script>
 var STORES={BW:'Burwood',CW:'Chatswood',SL:'St Leonards',SB:'Sunnybank',PZ:'Pop Zone',SM:'布里斯班超市店',MEL:'墨尔本',ADL:'阿德莱德'},SYS={BW:1,CW:1,SL:1,SB:2,PZ:2,MEL:2,ADL:2};
-var FROM=[],API_URL="https://script.google.com/macros/s/AKfycbwWpqd8rp3vG2aV7WeTlfJnIVVC28qfXnJ6ZjQRVzziR1SUd97Qgqh3jifYzW6xgL8tag/exec";      // 后台网址由 测试/出网页.js 填；供货商名字输过口令才从后台拿
+var VER="2027-01-02 13:09",FROM=[],API_URL="https://script.google.com/macros/s/AKfycbwWpqd8rp3vG2aV7WeTlfJnIVVC28qfXnJ6ZjQRVzziR1SUd97Qgqh3jifYzW6xgL8tag/exec";      // 后台网址由 测试/出网页.js 填；供货商名字输过口令才从后台拿
 var $=function(i){return document.getElementById(i)},A=$('a'),live=!!API_URL;
 var mem={};function get(k,d){if(k in mem)return mem[k];try{var x=localStorage.getItem('lh_'+k);return x?JSON.parse(x):d}catch(e){return d}}
 var FULL=0;      // 手机存不下：先丢掉商品表（有网会再下载）再试，还不行就要提醒
@@ -133,14 +133,27 @@ function findDlg(){var d=dlg('<label for="ff">条码后 5 位，或商品名字<
     $('fr').innerHTML=(L.all>L.length?'<p class="r">一共 '+L.all+' 款，只列了 '+L.length+' 款。再多打几个字，比如牌子、容量</p>':'')+(full?'<button class="pick" data-f="1">'+esc(s)+(look(s)?' '+esc(look(s).n):'（系统没有）')+'</button>':'')+L.filter(function(x){return x.c!==s}).map(function(x){return'<button class="pick" data-c="'+x.c+'">'+esc(x.n)+'<br><span class="s">'+x.c+'</span></button>'}).join('')+(s.length>1&&!/^\d+$/.test(s)?'<button class="pick" data-n="1">都不是，没有条码，就写「'+esc(s)+'」</button>':'')+(/^\d{8,}$/.test(s)&&!full?'<p class="r">这个条码不对，再看一遍</p>':'');
     $('fr').querySelectorAll('button').forEach(function(b){b.onclick=function(){d.close();if(b.dataset.n){var i={c:'',nm:s.slice(0,60),q:0,s:0};qtyDlg(i,function(q,p){if(!q)return;i.q=q;i.p=p;hist();X.items.unshift(i);keep();draw()})}else add(b.dataset.f?s:b.dataset.c,true)}})}}
 
+/* ---- 版本：手机一直开着旧页面时，提醒刷新 ---- */
+// VER 是出网页的时间，由 测试/出网页.js 填。隔 5 分钟以上才去看一次线上那份，比自己新才提醒；没网就算了，下次再看
+var NV='',VT=0;
+function verNow(){if(!live||!VER||NV||Date.now()-VT<3e5)return;VT=Date.now();
+  fetch(location.href.split(/[?#]/)[0],{cache:'no-cache',credentials:'omit'}).then(function(r){return r.ok?r.text():''}).then(function(t){var m=t.match(/var VER="([\d: -]{16})"/);if(m&&m[1]>VER){NV=m[1];verTop()}}).catch(function(){VT=0})}
+function verTop(){if(!NV||$('nv')||!(PAGE==='home'||PAGE==='batch'||PAGE===''))return;      // 正在扫码时不打扰
+  A.insertAdjacentHTML('afterbegin','<div class="c" id="nv"><b>有新版了</b><p class="s">点过的数和照片都会留着。</p><button class="p" id="nr">按这里刷新</button></div>');
+  $('nr').onclick=function(){if(busy||fl)return toast('正在存，等几秒再按');
+    if(FULL&&get('pend',[]).length||PQ.some(function(m){return m.d}))return toast('手机存满了，现在刷新会丢东西。等传上去再按');renew()}}
+function renew(){location.reload()}
+function verTxt(){return VER?'<p class="s">版本 '+VER+'</p>':''}
+setInterval(function(){if(!document.hidden)verNow()},60000);
+
 /* ---- 页面 ---- */
 var S=get('store',''),B=null,N=0,X=null,busy=false,WAY=[],BASE=null,PAGE='',RE='';
-function login(m){stop();shut();PAGE='';busy=false;A.innerHTML='<h1>扫码理货</h1><div class="c"><label for="st">你在哪家店</label><select id="st"><option value="">请选</option>'+Object.keys(STORES).map(function(k){return'<option value="'+k+'"'+(k===S?' selected':'')+'>'+k+' '+STORES[k]+'</option>'}).join('')+'</select><label for="wh">你的名字</label><input id="wh" value="'+esc(get('who',''))+'">'+(live?'<label for="pi">店里口令</label><input id="pi" type="password" autocapitalize="off" autocomplete="current-password" autocorrect="off" spellcheck="false"><button id="sh" type="button">看一下输的口令</button>':'')+'<p class="r">'+esc(m||'')+'</p><button class="p" id="go">进入</button></div>';
+function login(m){stop();shut();PAGE='';busy=false;A.innerHTML='<h1>扫码理货</h1><div class="c"><label for="st">你在哪家店</label><select id="st"><option value="">请选</option>'+Object.keys(STORES).map(function(k){return'<option value="'+k+'"'+(k===S?' selected':'')+'>'+k+' '+STORES[k]+'</option>'}).join('')+'</select><label for="wh">你的名字</label><input id="wh" value="'+esc(get('who',''))+'">'+(live?'<label for="pi">店里口令</label><input id="pi" type="password" autocapitalize="off" autocomplete="current-password" autocorrect="off" spellcheck="false"><button id="sh" type="button">看一下输的口令</button>':'')+'<p class="r">'+esc(m||'')+'</p><button class="p" id="go">进入</button></div>'+verTxt();verTop();verNow();
   if(live)$('sh').onclick=function(){var p=$('pi'),h=p.type==='password';p.type=h?'text':'password';this.textContent=h?'把口令藏起来':'看一下输的口令'};
   $('go').onclick=function(){S=$('st').value;var w=$('wh').value.trim();if(!S||!w)return toast('店和名字都要填');set('store',S);set('who',w);if(live)set('pin',$('pi').value.trim());home()}}
 function title(b){return(b.root?'补箱　':'')+b.from+' 来'+(b.no?'　'+b.no:b.day?'　'+b.day.slice(5):'')}
 var HM=0;
-function home(){stop();var me=++HM;PAGE='home';B=X=null;A.innerHTML='<h1>'+esc(STORES[S])+'　<span class="s">'+esc(get('who',''))+'</span></h1><button class="p" id="nt">＋ 别的店调来的货</button><button class="p" id="ns">＋ 厂家、代购来的货</button><h2>还没点完的</h2><div id="ls" class="s">读取中…</div><div id="ps"></div><h2>其他</h2><button id="mr">又到了一箱（以前交过单的）</button><button id="lo">换店 / 换人</button>';
+function home(){stop();var me=++HM;PAGE='home';B=X=null;A.innerHTML='<h1>'+esc(STORES[S])+'　<span class="s">'+esc(get('who',''))+'</span></h1><button class="p" id="nt">＋ 别的店调来的货</button><button class="p" id="ns">＋ 厂家、代购来的货</button><h2>还没点完的</h2><div id="ls" class="s">读取中…</div><div id="ps"></div><h2>其他</h2><button id="mr">又到了一箱（以前交过单的）</button><button id="lo">换店 / 换人</button>'+verTxt();verTop();verNow();
   $('nt').onclick=function(){fresh('t')};$('ns').onclick=function(){fresh('s')};$('lo').onclick=function(){login()};$('mr').onclick=function(){toast('等一下，还在读取')};pends();
   api('init',{store:S},function(r){if(me!==HM)return;if(r.back&&PAGE==='home')return login(r.err);if(r.ok){WAY=r.way;FROM=r.from||[];catalog(r.ver);flush()}var l=$('ls');if(!l||PAGE!=='home')return;if(r.ok)late(r.late||[]);if(!r.ok){l.textContent=r.err;return}if(!r.batches.length){l.textContent='没有';return}l.innerHTML='';
     r.batches.forEach(function(b){var e=document.createElement('button'),k=Object.keys(b.boxes).filter(function(n){return b.boxes[n].st!=='half'}).length;e.className='box';e.innerHTML='<span>'+esc(title(b))+'</span><span>'+(b.ph==='again'?'要重点':b.ph==='recount'?'要复点':k+' / '+b.n+' 箱')+'</span>';e.onclick=function(){B=b;b.ph==='again'||b.ph==='recount'?submit():batch()};l.appendChild(e)})})}
@@ -227,7 +240,7 @@ function fresh(k,rel){PAGE='fresh';stop();var W=WAY.filter(function(x){return x.
 function batch(){var pn=function(n){var c=picL(B.id,n).length;return c?' · 照片 '+c:''};stop();PAGE='batch';X=null;var h='<h1>'+esc(title(B))+'</h1><p class="s">'+(B.root?'只点新到的箱子。':'点一箱，写一箱。')+'</p>',left=[],up=[];
   for(var n=1;n<=B.n;n++){var l=local(n),b=B.boxes[n],o=B.open&&B.open[n];if(l&&!l.wait&&!l.err)l.err='有没存的，点开看';if(l)b=l;var st=b?b.st:'';if(!b||st==='half')left.push(n);else if(l)up.push(n);
     h+='<button class="box '+(l?'wait':st==='done'||st==='none'?'done':st==='half'?'half':'')+'" data-n="'+n+'"><span>第 '+n+' 箱</span><span>'+(l?(l.err?esc(l.err):(st==='half'?'点到一半':b.items.length+' 款 '+tot(b)+' 件')+' · 等网络'):(!b?'没点':st==='half'?'点到一半 · '+esc(b.by):st==='none'?'没收到':b.items.length+' 款 '+tot(b)+' 件 · '+esc(b.by))+(o&&o.dev!==DEV?'　'+esc(o.by)+' 正在点':''))+pn(n)+'</span></button>'}
-  A.innerHTML=h+'<button class="p" id="sb">全部点完，交单</button>'+'<button id="fx">'+(B.ph?'选错批次、不要这批':'箱数不对、选错批次')+'</button>'+'<button id="bk">返回</button>';
+  A.innerHTML=h+'<button class="p" id="sb">全部点完，交单</button>'+'<button id="fx">'+(B.ph?'选错批次、不要这批':'箱数不对、选错批次')+'</button>'+'<button id="bk">返回</button>';verTop();verNow();
   on('[data-n]',function(e){B.ph?toast('这批在对单，不能再改箱子'):open_(+e.dataset.n)});$('bk').onclick=home;$('fx').onclick=fixBatch;
   $('sb').onclick=function(){if(left.length)return toast('还有第 '+left.join('、')+' 箱没点完');if(!up.length)return pics();toast('正在传…');flush(function(){var x=[];for(var n=1;n<=B.n;n++){var l=local(n);if(l)x.push(n)}if(PAGE!=='batch')return;x.length?toast('第 '+x.join('、')+' 箱还没存好。等有网，或者点开看一下'):pics()})};
   function pics(){if(!picWait(B.id))return submit();toast('正在传照片…');var id=B.id;picSend(function(){if(PAGE!=='batch'||!B||B.id!==id||document.querySelector('.dg'))return;var c=picWait(id);if(!c)return submit();ask('<p>还有 '+c+' 张照片没传上去。</p><p class="s">等有网传完再交最好。先交的话，照片之后会自动传，这台手机先别清记录。</p>',[['等一下再交'],['先交单',function(){submit()}]])})}}
@@ -320,7 +333,7 @@ function cam(){stop();var me=run,vd=A.querySelector('video'),cv=document.createE
     (function loop(){if(me!==run)return;var w=vd.videoWidth,h=vd.videoHeight;if(w&&!document.querySelector('.dg')){var bw=vd.clientWidth,bh=vd.clientHeight,k=Math.max(bw/w,bh/h),sw=bw*.94/k,sh=bh*.5/k,W=Math.min(1100,Math.round(sw)),H=Math.max(40,Math.round(sh*W/sw));cv.width=W;cv.height=H;cx.drawImage(vd,(w-sw)/2,(h-sh)/2,sw,sh,0,0,W,H);var c=gt.feed(SC.image(cx.getImageData(0,0,W,H).data,W,H),Date.now());if(c)add(c);else if(gt.re){twice(gt.re);gt.re=''}}tm=setTimeout(loop,60)})()}).catch(nocam)}
 function nocam(){var v=$('v');if(!v)return;v.style.height='auto';v.innerHTML='<div style="background:#fff0cf;padding:14px">相机没打开。请在手机设置里允许相机；也可以拍一张条码：<input type="file" accept="image/*" capture="environment" id="ph"></div>';
   $('ph').onchange=function(){var f=this.files[0];if(!f)return;var im=new Image(),me=this;im.onload=function(){var c=null;[1100,1600,750].some(function(W){var cv=document.createElement('canvas'),H=Math.round(im.height*W/im.width),x=cv.getContext('2d');cv.width=W;cv.height=H;x.drawImage(im,0,0,W,H);c=SC.image(x.getImageData(0,0,W,H).data,W,H);return c&&c.n>=2});URL.revokeObjectURL(im.src);me.value='';if(c&&c.n>=2)add(c.c);else toast('没读到，拍近一点、横着拍')};im.src=URL.createObjectURL(f)}}
-document.addEventListener('visibilitychange',function(){if(document.hidden)stop();else if($('v')&&X)cam();if(!document.hidden){flush();picSend()}});
+document.addEventListener('visibilitychange',function(){if(document.hidden)stop();else if($('v')&&X)cam();if(!document.hidden){flush();picSend();verNow()}});
 setInterval(function(){if(PAGE==='scan'&&N&&!document.hidden&&!document.querySelector('.dg'))claim(false,true)},180000);
 catalog('');S&&get('who','')&&(!live||get('pin',''))?home():login();
 </script></body></html>
