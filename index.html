@@ -20,7 +20,7 @@ button{font:inherit;border:0;border-radius:10px;padding:13px 14px;background:#e6
 #nm{text-align:center;margin:0 0 6px;min-height:24px}.dg .c{max-height:80vh;overflow:auto}.pick{text-align:left}.q3{display:flex;align-items:center;gap:6px}.q3 span{white-space:nowrap}.q3 input{min-width:0;text-align:center;padding:11px 4px}
 .wait{background:#ffe1c2}#last.re{color:#b00020}
 .demo{background:#fff0cf;padding:8px 14px;font-size:14px;text-align:center}
-.pv{padding-top:12px}.pv .c{max-height:96vh}.pw{background:#111;border-radius:10px;overflow:hidden;text-align:center}.pw video{width:100%;max-height:46vh;object-fit:contain;display:block}.pl{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.pl>*{width:54px;height:54px;object-fit:cover;border-radius:6px;background:#dcebe4;font-size:12px;display:flex;align-items:center;justify-content:center}
+.pv{padding-top:12px}.pv .c{max-height:96vh}.pw{background:#111;border-radius:10px;overflow:hidden;text-align:center}.pw video{width:100%;max-height:46vh;object-fit:contain;display:block}.pl{display:flex;overflow-x:auto;gap:6px;margin:8px 0}.pl>*{flex:none;width:54px;height:54px;object-fit:cover;border-radius:6px;background:#dcebe4;font-size:12px;display:flex;align-items:center;justify-content:center}
 </style></head><body><div id="demo"></div><main id="a"></main><div id="t" role="status"></div>
 <script id="core">
 // 只认商品条码：EAN-13 / UPC-A / EAN-8。每条横线都要过校验位，再要几条线读到同一个码才算。
@@ -176,14 +176,14 @@ function pends(){var e=$('ps');if(!e)return;var pc=PQ.length,pe=PQ.filter(functi
   e.querySelectorAll('[data-x]').forEach(function(b){b.onclick=function(){var o=L[+b.dataset.x];ask('<p>'+esc(o.p.t)+'，'+o.x.items.length+' 款 '+tot(o.x)+' 件。只在这台手机里，删了找不回来。</p>',[['先留着'],['删掉',function(){lost(o.p.id,o.p.n);pends()}]])}})}
 
 /* ---- 照片：先存在手机里（IndexedDB，放得下），再一张张传。和点数分开，互不影响 ---- */
-var PQ=[],UP={},TH={},DB=null,SHOTS=12;      // PQ 还没传的；UP 这台手机传成了的；TH 小图
+var PQ=[],UP={},TH={},DB=null,SHOTS=40;      // PQ 还没传的；UP 这台手机传成了的；TH 小图
 function db(cb){if(DB)return cb(DB);try{var r=indexedDB.open('lh_pic',1);r.onupgradeneeded=function(){r.result.createObjectStore('p',{keyPath:'p'})};r.onsuccess=function(){DB=r.result;DB.onclose=function(){DB=null};cb(DB)};r.onerror=r.onblocked=function(){cb(null)}}catch(e){cb(null)}}
 function dbDo(m,f,cb){db(function(d){if(!d)return cb(null,1);var over=0,fin=function(v,e){if(!over){over=1;cb(v,e)}};try{var t=d.transaction('p',m),q=f(t.objectStore('p'));t.oncomplete=function(){fin(q&&q.result)};t.onerror=t.onabort=function(){fin(null,1)}}catch(e){DB=null;fin(null,1)}})}
 function picL(id,n){var k=id+'|'+n,L=(B&&B.id===id&&B.pics&&B.pics[n]||[]).concat(UP[k]||[],PQ.filter(function(m){return m.id===id&&m.n===n}).map(function(m){return m.p}));return L.filter(function(p,i){return L.indexOf(p)===i})}
 function picWait(id,n){return PQ.filter(function(m){return m.id===id&&(!n||m.n===n)}).length}
 function picDrop(m){PQ=PQ.filter(function(x){return x!==m});dbDo('readwrite',function(s){return s.delete(m.p)},function(){})}
 function picShow(){var e=$('pc');if(e&&PAGE==='scan'&&B){var c=picL(B.id,N).length,w=picWait(B.id,N);e.className=c?'done':'half';e.textContent=c?'照片 '+c+' 张'+(w?'（'+w+' 张还没传上去）':'')+'　再拍':'先拍照：箱子外面的单子 + 里面的货'}
-  e=$('pl');if(e&&B)e.innerHTML=picL(B.id,N).map(function(p){return TH[p]?'<img src="'+TH[p]+'" alt="照片">':'<span>已传</span>'}).join('')}
+  e=$('pl');if(e&&B)e.innerHTML=picL(B.id,N).map(function(p){return TH[p]?'<img src="'+TH[p]+'" alt="照片">':'<span>已传</span>'}).join('');if(e)e.scrollLeft=1e5}
 var pf=false,pw=[];
 function picSend(cb){if(cb)pw.push(cb);if(pf)return;var end=function(){pf=false;picShow();if(PAGE==='home')pends();var L=pw;pw=[];L.forEach(function(f){f()})};if(live&&!get('pin',''))return end();pf=true;var tried={};(function go(){
   var m=PQ.filter(function(x){return!tried[x.p]})[0];if(!m)return end();tried[m.p]=1;
@@ -194,10 +194,14 @@ function picSend(cb){if(cb)pw.push(cb);if(pf)return;var end=function(){pf=false;
 dbDo('readonly',function(s){return s.getAll()},function(L){(L||[]).forEach(function(m){delete m.d;if(!PQ.some(function(x){return x.p===m.p}))PQ.push(m)});if(PQ.length){if(PAGE==='home')pends();picShow();picSend()}});
 setInterval(function(){if(PQ.length)picSend()},20000);
 window.addEventListener('online',function(){picSend()});
+// 照片上印店里的时间，不管手机在哪个城市；手机太旧认不得城市，就印手机时间
+var TZ={BW:'Sydney',CW:'Sydney',SL:'Sydney',SB:'Brisbane',PZ:'Brisbane',SM:'Brisbane',MEL:'Melbourne',ADL:'Adelaide'};
+function stamp(d,s){var z=function(v){return(v<10?'0':'')+v};try{var o={};new Intl.DateTimeFormat('en-GB',{timeZone:'Australia/'+TZ[s],year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).forEach(function(p){o[p.type]=p.value});if(TZ[s]&&o.year&&o.hour)return o.year+'-'+o.month+'-'+o.day+' '+o.hour+':'+o.minute}catch(e){}
+  return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes())}
 // 拍下来就缩小、印上店 / 单号 / 箱号 / 时间 / 名字
 function picTake(src,w,h){if(!w||!h)return toast('相机还没好，等一下再拍');if(picL(B.id,N).length>=SHOTS)return toast('这箱已经 '+SHOTS+' 张了，够了');
-  var k=Math.min(1,1600/Math.max(w,h)),c=document.createElement('canvas'),x=c.getContext('2d'),W=c.width=Math.round(w*k),H=c.height=Math.round(h*k),d=new Date(),z=function(v){return(v<10?'0':'')+v},f=Math.round(W/30);
-  x.drawImage(src,0,0,W,H);var s=S+'　'+title(B).trim()+'　第 '+N+' 箱　'+d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes())+'　'+get('who','');
+  var k=Math.min(1,1600/Math.max(w,h)),c=document.createElement('canvas'),x=c.getContext('2d'),W=c.width=Math.round(w*k),H=c.height=Math.round(h*k),d=new Date(),f=Math.round(W/30);
+  x.drawImage(src,0,0,W,H);var s=S+'　'+title(B).trim()+'　第 '+N+' 箱　'+stamp(d,S)+'　'+get('who','');
   do{x.font=f+'px sans-serif'}while(x.measureText(s).width>W-20&&--f>9);x.fillStyle='rgba(0,0,0,.65)';x.fillRect(0,H-f*2,W,f*2);x.fillStyle='#fff';x.textBaseline='middle';x.fillText(s,10,H-f);
   var t=document.createElement('canvas'),q=Math.min(W,H);t.width=t.height=108;t.getContext('2d').drawImage(c,(W-q)/2,(H-q)/2,q,q,0,0,108,108);
   var m={p:(rnd()+rnd()).slice(0,10),id:B.id,n:N,t:title(B)+' 第 '+N+' 箱',ts:d.getTime(),by:get('who',''),d:c.toDataURL('image/jpeg',.72).split(',')[1]};TH[m.p]=t.toDataURL('image/jpeg',.6);
